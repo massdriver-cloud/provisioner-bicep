@@ -54,9 +54,12 @@ stash_init() {
         return 0
     fi
     # On a CLI without `alpha stash`, the help is for a parent command.
-    if ! stash_run mass alpha stash set --help 2>/dev/null | grep -q 'mass alpha stash set'; then
-        return 0
-    fi
+    local help
+    help=$(stash_run mass alpha stash set --help 2>/dev/null) || return 0
+    case "$help" in
+        *"mass alpha stash set"* ) ;;
+        * ) return 0 ;;
+    esac
 
     STASH_ENABLED=true
     STASH_TOOL_VERSION=$(stash_tool_version)
