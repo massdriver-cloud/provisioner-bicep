@@ -12,8 +12,13 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin"
 cat > "$work/bin/mass" <<'EOF'
 #!/bin/bash
-if [ "$*" = "alpha stash --help" ]; then
-    exit "${FAKE_MASS_HELP_EXIT:-0}"
+if [ "$*" = "alpha stash set --help" ]; then
+    if [ "${FAKE_MASS_NO_STASH:-}" = "true" ]; then
+        printf 'Usage:\n  mass alpha [command]\n'
+    else
+        printf 'Usage:\n  mass alpha stash set <key> <value> [flags]\n'
+    fi
+    exit 0
 fi
 n=$(find "$FAKE_MASS_LOG" -name '*.args' | wc -l | tr -d ' ')
 printf '%s\n' "$@" > "$FAKE_MASS_LOG/$n.args"
@@ -65,7 +70,7 @@ setup() {
     export MASSDRIVER_DEPLOYMENT_ACTION="provision"
     export TMPDIR="$work/tmp-$1"
     mkdir -p "$TMPDIR"
-    unset FAKE_MASS_HELP_EXIT FAKE_MASS_SET_EXIT
+    unset FAKE_MASS_NO_STASH FAKE_MASS_SET_EXIT
 }
 
 # A copy of the entrypoint's stash calls, ending with the given command.
@@ -82,7 +87,7 @@ EOF
 }
 
 test_unsupported_cli_writes_nothing() {
-    export FAKE_MASS_HELP_EXIT=1
+    export FAKE_MASS_NO_STASH=true
     ENTRY_COMMAND="exit 0" bash "$work/entrypoint.sh" > "$work/out" 2>&1
     assert_eq 0 "$?"
     assert_eq 0 "$(writes)"
@@ -90,7 +95,7 @@ test_unsupported_cli_writes_nothing() {
 }
 
 test_unsupported_cli_keeps_failure_exit_code() {
-    export FAKE_MASS_HELP_EXIT=1
+    export FAKE_MASS_NO_STASH=true
     ENTRY_COMMAND="exit 4" bash "$work/entrypoint.sh" > /dev/null 2>&1
     assert_eq 4 "$?"
     assert_eq 0 "$(writes)"
@@ -164,8 +169,9 @@ test_skipped_step_that_fails_writes_failed() {
 
 test_failed_writes_log_one_line_and_keep_exit_code() {
     export FAKE_MASS_SET_EXIT=1
-    ENTRY_COMMAND="exit 3" bash "$work/entrypoint.sh" > "$work/out" 2>&1
+    ENTRY_COMMAND="exit 3" bash "$work/entrypoint.sh" > "$work/stdout" 2> "$work/out"
     assert_eq 3 "$?"
+    assert_eq "" "$(cat "$work/stdout")"
     assert_eq "Could not write dep-123.md/v1/step/src to the Massdriver stash. Continuing.
 Could not write dep-123.md/v1/step/src to the Massdriver stash. Continuing." "$(cat "$work/out")"
 }

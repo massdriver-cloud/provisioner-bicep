@@ -29,7 +29,16 @@ stash_action() {
 }
 
 stash_tool_version() {
-    az bicep version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true
+    stash_run az bicep version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true
+}
+
+# Runs a command with a time limit when `timeout` is available.
+stash_run() {
+    if command -v timeout >/dev/null 2>&1; then
+        timeout "$STASH_TIMEOUT_S" "$@"
+    else
+        "$@"
+    fi
 }
 
 # Turns stash writes on when the `mass` CLI supports `alpha stash` and the
@@ -41,7 +50,11 @@ stash_init() {
     if [ -z "${MASSDRIVER_DEPLOYMENT_ID:-}" ] || [ -z "${MASSDRIVER_STEP_PATH:-}" ] || ! stash_action >/dev/null; then
         return 0
     fi
-    if ! command -v mass >/dev/null 2>&1 || ! mass alpha stash --help >/dev/null 2>&1; then
+    if ! command -v mass >/dev/null 2>&1; then
+        return 0
+    fi
+    # On a CLI without `alpha stash`, the help is for a parent command.
+    if ! stash_run mass alpha stash set --help 2>/dev/null | grep -q 'mass alpha stash set'; then
         return 0
     fi
 
@@ -60,12 +73,9 @@ stash_write() {
     if [ -n "$format" ]; then
         cmd+=(--format "$format")
     fi
-    if command -v timeout >/dev/null 2>&1; then
-        cmd=(timeout "$STASH_TIMEOUT_S" "${cmd[@]}")
-    fi
 
-    if ! printf '%s' "$value" | "${cmd[@]}" >/dev/null 2>&1; then
-        echo "Could not write $key to the Massdriver stash. Continuing."
+    if ! printf '%s' "$value" | stash_run "${cmd[@]}" >/dev/null 2>&1; then
+        echo "Could not write $key to the Massdriver stash. Continuing." >&2
     fi
     return 0
 }
@@ -113,7 +123,7 @@ stash_checkov() {
     STASH_CHECKOV_HALT="$1"
     [ "$STASH_ENABLED" = "true" ] || return 0
 
-    if mkdir -p "$(dirname "$STASH_CHECKOV_REPORT")" 2>/dev/null; then
+    if mkdir -p "$(dirname "$STASH_CHECKOV_REPORT")" 2>/dev/null && : > "$STASH_CHECKOV_REPORT" 2>/dev/null; then
         # shellcheck disable=SC2034 # entrypoint.sh passes these to checkov
         stash_checkov_args=(-o cli -o json --output-file-path "console,$STASH_CHECKOV_REPORT")
     fi
@@ -145,7 +155,7 @@ stash_compliance() {
             medium: count("medium"),
             low: count("low")
           }} else {} end)' "$STASH_CHECKOV_REPORT" 2>/dev/null) || {
-        echo "Could not read the Checkov report for the Massdriver stash. Continuing."
+        echo "Could not read the Checkov report for the Massdriver stash. Continuing." >&2
         return 0
     }
 
@@ -188,6 +198,6 @@ stash_finish() {
         if [ "$exit_code" -eq 0 ] && [ "${MASSDRIVER_DEPLOYMENT_ACTION:-}" = "provision" ] && [ -n "${MASSDRIVER_INSTANCE_ID:-}" ]; then
             stash_write "$MASSDRIVER_INSTANCE_ID.md/v1/health" healthy
         fi
-    )
+    ) || true
     return 0
 }

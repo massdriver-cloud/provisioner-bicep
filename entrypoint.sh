@@ -49,9 +49,8 @@ evaluate_checkov() {
         if [ "$checkov_halt_on_failure" = "false" ]; then
             checkov_flags+=" --soft-fail"
         fi
-        checkov_flags+=" ${stash_checkov_args[*]}"
 
-        checkov --framework bicep -f template.bicep $checkov_flags
+        checkov --framework bicep -f template.bicep $checkov_flags "${stash_checkov_args[@]}"
     fi
 }
 
