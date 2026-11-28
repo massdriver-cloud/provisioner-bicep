@@ -1,0 +1,17 @@
+{
+  "check_type": "terraform_plan",
+  "results": {
+    "failed_checks": [
+      { "check_id": "CKV_AWS_18", "resource": "aws_s3_bucket.logs", "severity": null },
+      { "check_id": "CKV_AWS_21", "resource": "aws_s3_bucket.logs", "severity": null }
+    ]
+  },
+  "summary": {
+    "passed": 9,
+    "failed": 2,
+    "skipped": 1,
+    "parsing_errors": 0,
+    "resource_count": 2,
+    "checkov_version": "3.2.530"
+  }
+}

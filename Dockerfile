@@ -15,6 +15,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip jq gnupg && \
     curl -s https://api.github.com/repos/massdriver-cloud/xo/releases/latest | jq -r --arg arch "linux-${TARGETARCH}" '.assets[] | select(.name | contains($arch)) | .browser_download_url' | xargs curl -sSL -o xo.tar.gz && tar -xvf xo.tar.gz -C /tmp && mv /tmp/xo /usr/local/bin/ && rm xo.tar.gz && \
+    curl -s https://api.github.com/repos/massdriver-cloud/mass/releases/latest | jq -r --arg arch "linux-${TARGETARCH}" '.assets[] | select(.name | contains($arch)) | .browser_download_url' | xargs curl -sSL -o mass.tar.gz && tar -xzf mass.tar.gz -C /usr/local/bin mass && rm mass.tar.gz && \
     CHECKOV_ARCH=$([ "$TARGETARCH" = "amd64" ] && echo X86_64 || echo "$TARGETARCH") && \
     curl -sSL https://github.com/bridgecrewio/checkov/releases/download/${CHECKOV_VERSION}/checkov_linux_${CHECKOV_ARCH}.zip -o checkov.zip && unzip checkov.zip && mv dist/checkov /usr/local/bin/ && rm -rf checkov.zip dist && \
     curl -sSL https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor > /usr/share/keyrings/microsoft.gpg && \
@@ -46,10 +47,12 @@ RUN useradd \
     chown -R ${USER}:${USER} /massdriver
 
 COPY --from=build /usr/local/bin/xo /usr/local/bin/xo
+COPY --from=build /usr/local/bin/mass /usr/local/bin/mass
 COPY --from=build /usr/local/bin/checkov /usr/local/bin/checkov
 COPY --from=build /usr/bin/az /usr/bin/az
 COPY --from=build /opt/az /opt/az
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY stash.sh /usr/local/bin/stash.sh
 
 USER ${USER}
 

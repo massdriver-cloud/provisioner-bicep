@@ -18,6 +18,12 @@ config_path="$entrypoint_dir/config.json"
 envs_path="$entrypoint_dir/envs.json"
 secrets_path="$entrypoint_dir/secrets.json"
 
+# shellcheck source=stash.sh
+source "$(dirname "${BASH_SOURCE[0]}")/stash.sh"
+stash_init
+trap 'stash_finish $?' EXIT
+stash_step_start
+
 # Utility function for extracting JSON booleans with default values (since jq "//" doesn't work for properly for booleans)
 jq_bool_default() {
   local query="${1:-}"
@@ -43,6 +49,7 @@ evaluate_checkov() {
         if [ "$checkov_halt_on_failure" = "false" ]; then
             checkov_flags+=" --soft-fail"
         fi
+        checkov_flags+=" ${stash_checkov_args[*]}"
 
         checkov --framework bicep -f template.bicep $checkov_flags
     fi
@@ -65,6 +72,7 @@ delete_resource_group=$(jq_bool_default '.delete_resource_group' true "$config_p
 checkov_enabled=$(jq_bool_default '.checkov.enable' true "$config_path")
 checkov_quiet=$(jq_bool_default '.checkov.quiet' true "$config_path")
 checkov_halt_on_failure=$(jq_bool_default '.checkov.halt_on_failure' false "$config_path")
+stash_checkov "$checkov_halt_on_failure"
 
 # ---------------------------------------------------------------------------
 # Azure authentication
@@ -197,6 +205,7 @@ case "$MASSDRIVER_DEPLOYMENT_ACTION" in
     # echo "Executing plan..."
     # az deployment $scope what-if $create_flags --name "$stack_name" --template-file template.bicep --parameters @params.json --parameters @connections.json
     echo -e "${YELLOW}What-if is not supported for Azure Stack deployments. Skipping plan step.${NC}"
+    stash_skip_step "What-if is not supported for Azure Stack deployments"
     ;;
 
   provision)

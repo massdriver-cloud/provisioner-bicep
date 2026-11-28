@@ -1,0 +1,21 @@
+[
+  {
+    "check_type": "terraform_plan",
+    "results": {
+      "failed_checks": [
+        { "check_id": "CKV_AWS_24", "severity": "HIGH" },
+        { "check_id": "CKV_AWS_18", "severity": "LOW" }
+      ]
+    },
+    "summary": { "passed": 5, "failed": 2, "skipped": 0, "checkov_version": "3.2.530" }
+  },
+  {
+    "check_type": "secrets",
+    "results": {
+      "failed_checks": [
+        { "check_id": "CKV_SECRET_2", "severity": "CRITICAL" }
+      ]
+    },
+    "summary": { "passed": 1, "failed": 1, "skipped": 3, "checkov_version": "3.2.530" }
+  }
+]
