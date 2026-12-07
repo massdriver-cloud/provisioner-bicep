@@ -31,10 +31,27 @@ jq_bool_default() {
   
   jq -r "if $query == null then $default else $query end" "$data"
 }
+# Utility function for creating an attestation. An attestation that can't be
+# created never fails the deployment.
+attest() {
+    if ! xo attestation "$@"; then
+        echo -e "${YELLOW}Warning: could not create the $1 attestation. Continuing.${NC}"
+    fi
+}
+
 # Utility function for evaluating Checkov policies
 evaluate_checkov() {
     if [ "$checkov_enabled" = "true" ]; then
         echo "Evaluating Checkov policies..."
+
+        # The compliance attestation reads a full JSON report, which --quiet would
+        # cut down to failed checks, so it gets a run of its own.
+        if checkov --framework bicep -f template.bicep --soft-fail -o json > checkov.json; then
+            attest compliance --format checkov --input checkov.json
+        else
+            echo -e "${YELLOW}Warning: could not run Checkov for the compliance attestation. Continuing.${NC}"
+        fi
+
         checkov_flags=""
 
         if [ "$checkov_quiet" = "true" ]; then
@@ -46,6 +63,35 @@ evaluate_checkov() {
 
         checkov --framework bicep -f template.bicep $checkov_flags
     fi
+}
+
+# Utility function for attesting to the resources a stack manages. A bicep
+# snapshot of the template and parameters gives each resource's configuration,
+# so xo can hash it.
+attest_inventory() {
+    local stack_output="$1"
+    local bicep="$HOME/.azure/bin/bicep"
+    local snapshot_flags=(--mode overwrite --subscription-id "$(az account show --query id -o tsv)" --location "$location")
+    if [ "$scope" = "group" ]; then
+        snapshot_flags+=(--resource-group "$resource_group")
+    fi
+
+    {
+        echo "using 'template.bicep'"
+        echo "var params = loadJsonContent('params.json')"
+        echo "var connections = loadJsonContent('connections.json')"
+        jq -r 'keys[] | "param \(.) = params.\(.).value"' params.json
+        jq -r 'keys[] | "param \(.) = connections.\(.).value"' connections.json
+    } > inventory.bicepparam
+
+    local snapshot_args=()
+    if "$bicep" snapshot inventory.bicepparam "${snapshot_flags[@]}" > snapshot.log 2>&1; then
+        snapshot_args=(--snapshot inventory.snapshot.json)
+    else
+        cat snapshot.log
+        echo -e "${YELLOW}Warning: could not create a bicep snapshot, so the inventory attestation has no configuration hashes. Continuing.${NC}"
+    fi
+    attest inventory --tool bicep --tool-version "$("$bicep" --version | awk '{print $4}')" --input "$stack_output" "${snapshot_args[@]}"
 }
 
 # Extract provisioner configuration
@@ -193,10 +239,22 @@ stack_name="${name_prefix}-${MASSDRIVER_STEP_PATH}"
 case "$MASSDRIVER_DEPLOYMENT_ACTION" in
 
   plan)
-    # evaluate_checkov
-    # echo "Executing plan..."
-    # az deployment $scope what-if $create_flags --name "$stack_name" --template-file template.bicep --parameters @params.json --parameters @connections.json
-    echo -e "${YELLOW}What-if is not supported for Azure Stack deployments. Skipping plan step.${NC}"
+    evaluate_checkov
+    echo "Executing what-if..."
+
+    # What-if compares the template with what is in Azure. It doesn't show
+    # resources the stack would delete because they were removed from the
+    # template.
+    what_if_flags=(--name "$stack_name" --template-file template.bicep --parameters @params.json --parameters @connections.json)
+    if [ "$scope" = "group" ]; then
+      if [ "$(az group exists --name "$resource_group")" = "true" ]; then
+        az deployment group what-if --resource-group "$resource_group" "${what_if_flags[@]}"
+      else
+        echo -e "${YELLOW}Resource group $resource_group does not exist yet, so every resource in the template will be created.${NC}"
+      fi
+    else
+      az deployment sub what-if --location "$location" "${what_if_flags[@]}"
+    fi
     ;;
 
   provision)
@@ -231,6 +289,8 @@ case "$MASSDRIVER_DEPLOYMENT_ACTION" in
     jq '.outputs // {} | with_entries(.value = .value.value)' create_output.json > outputs.json
     echo -e "${GREEN}Stack $stack_name deployed successfully.${NC}\n"
 
+    attest_inventory create_output.json
+
     xo resource provision -o outputs.json
     ;;
 
@@ -245,6 +305,10 @@ case "$MASSDRIVER_DEPLOYMENT_ACTION" in
       az group delete --name "$resource_group" --yes
       echo -e "${GREEN}Resource group $resource_group deleted successfully.\n${NC}"
     fi
+
+    # The stack is gone, so the inventory is empty.
+    echo '{"resources":[]}' > delete_output.json
+    attest inventory --tool bicep --input delete_output.json
 
     xo resource decommission
     ;;
